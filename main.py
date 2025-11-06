@@ -1,48 +1,64 @@
-from fastapi import FastAPI
-from pydantic import BaseModel
-from typing import Dict
-app = FastAPI()
-class Item(BaseModel):
-    id: str
-    name: str
-    description: str | None=None
-    price: float
-    tax: float | None=None
+from fastapi import FastAPI, Depends
+import models
+from database import engine, get_db
+from schemas import Item
+from typing import Dict, List
+from sqlalchemy.orm import Session
+app=FastAPI()
 
-items_detail: Dict[str,Item]={}
+models.Base.metadata.create_all(bind=engine)
+
+#home pge
 @app.get("/")
-async def read_root():
-    return {"message": "Hello,  World!"}
+def read_root():
+    return {"message": "Welcome to the FastAPI application!"}
+# create item
+@app.post("/item", response_model=Dict[str,str|Item])
+async def create_item(item:Item, db:Session=Depends(get_db)):
+    item_model=models.ItemModel(
+        name=item.name,
+        description=item.description,
+        price=item.price,
+        tax=item.tax
+    )
+    db.add(item_model)
+    db.commit()
+    db.refresh(item_model)
+    return {"message": "item created successful", "item": item_model}
 
-@app.post("/items")
-async def create_item(item: Item)->Dict[str, str|Item]:
-    items_detail[item.id]=item
-    return {"message":"item create successfully", "item": item}
+# get item by id
+@app.get("/item/{item_id}", response_model=Dict[str,str|Item])
+async def read_item(item_id: int, db: Session=Depends(get_db)):
+    item_model=db.query(models.ItemModel).filter(models.ItemModel.id==item_id).first()
+    if(item_model):
+        return {"message": "item exist successful", "item": item_model}
+    else: return{"message": "item not exist"}
 
-@app.get("/items/{id}")
-async def read_item(id: str)->Dict[str, str|Item]:
-    item=items_detail.get(id)
-    if(item):
-        return {"message":"item found", "item":item}
-    return {"message":"item not found"}
+# get all items
+@app.get("/item", response_model=Dict[str, str|List[Item]])
+async def read_AllItem(db: Session=Depends(get_db)):
+    all_items=db.query(models.ItemModel).all()
+    return {"message": "all items retrieved successful", "items":all_items}
 
-@app.put("/items")
-async def update_item(item:Item)->Dict[str, str|Item]:
-    store_item=items_detail.get(item.id)
-    if(store_item):
-        items_detail[item.id]=item
-        return {"message":"item updated successfully", "item":item}
-    return {"message":"item not found"}
+#update item
+@app.put("/item/{item_id}", response_model=Dict[str,str|Item])
+async def update_item(item_id:int, item:Item, db:Session=Depends(get_db)):
+    item_model=db.query(models.ItemModel).filter(models.ItemModel.id==item_id).first()
+    if(item_model):
+        item_model.name=item.name
+        item_model.description=item.description
+        item_model.price=item.price 
+        db.commit()
+        db.refresh(item_model)
+        return {"message": "item updated successful", "item": item_model}
+    else: return{"message": "item not exist"}
 
-@app.get("/items")
-async def getAll_items()->Dict[str, Dict[str, Item]]:
-    return {"items":items_detail}
-
-@app.delete("/items/{id}")
-async def delete_item(id: str):
-    item=items_detail.get(id)
-    if(item):
-        del items_detail[id]
-        return {"message":"item deleted successfully"}
-    else :
-        return {"messsage": "item not found"}
+# delete item
+@app.delete("/item/{item_id}", response_model=Dict[str,str])
+async def delete_item(item_id:int, db:Session=Depends(get_db)):
+    delete_item=db.query(models.ItemModel).filter(models.ItemModel.id==item_id).first()
+    if(delete_item):
+        db.delete(delete_item)
+        db.commit()
+        return {"message": "item deleted successful"}
+    else: return{"message": "item not exist"}
